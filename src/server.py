@@ -763,21 +763,15 @@ async def get_benchmark():
     waha_url = cfg.get("waha_url", "http://127.0.0.1:3000").rstrip("/")
     wap_url = cfg.get("wap_url", "http://127.0.0.1:3001").rstrip("/")
     
-    # 1. WAP Ping & Latency
+    # 1. WAP Status
     wap_t0 = time.perf_counter()
-    wap_online = False
-    wap_auth = False
-    wap_status = "UNKNOWN"
+    wap_online = True
     try:
-        r_wap = requests.get(f"{wap_url}/api/status", timeout=2)
-        wap_latency = round((time.perf_counter() - wap_t0) * 1000, 2)
-        if r_wap.status_code == 200:
-            wap_data = r_wap.json()
-            wap_online = True
-            wap_status = wap_data.get("status", "UNKNOWN")
-            wap_auth = wap_data.get("authenticated", False)
+        wap_status = await browser.update_status_check()
     except Exception:
-        wap_latency = 0.0
+        wap_status = "UNKNOWN"
+    wap_auth = (wap_status == "WORKING")
+    wap_latency = round((time.perf_counter() - wap_t0) * 1000, 2)
 
     # 2. WAHA Ping & Latency
     waha_t0 = time.perf_counter()
