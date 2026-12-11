@@ -313,3 +313,51 @@ Live container measurements gathered on Docker (`mcr.microsoft.com/playwright/py
 WAP can run containerized on a dedicated backend host (`<BACKEND_HOST>:3001`) alongside WAHA (`<BACKEND_HOST>:3005`) while lightweight scheduler clients run on a separate node:
 - Set `WAHA_URL`, `WAP_URL`, and `SUPERVISOR_URL` in `.env` (loaded by `docker-compose.yml` with `network_mode: host` and `shm_size: '1gb'` for Chromium stability).
 - Both engines can remain linked concurrently on the same WhatsApp account (WhatsApp allows up to 4 linked companion devices) and monitored side-by-side from port `3001` via `GET /api/status/unified`.
+
+
+---
+
+### 6. Unified Control, Diagnostics & Supervisor APIs
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/status/unified` | Aggregated health pane monitoring both WAP (`:3001`) and WAHA (`:3005`/`3000`) plus `overall` state (`HEALTHY`/`DEGRADED`/`OFFLINE`). |
+| `POST` | `/api/waha/restart` | Stops and restarts the `default` WAHA session to recover from `FAILED` or WebSocket stalls. |
+| `POST` | `/api/engine/switch` | Switches the active default engine (`wap` or `waha`) in config and returns engine login URLs. |
+| `GET` | `/api/benchmark` | Live latency, memory, CPU, and auth comparison across `wap`, `waha`, `wap_go`, and `wap_rust`. |
+| `GET` | `/api/supervisor/services` | Lists all Supervisor-managed processes (via `SUPERVISOR_URL`) alongside WAP status. |
+| `GET` / `POST` | `/api/supervisor/process/{name}/status` / `{action}` | Inspect or control (`start`, `stop`, `restart`) supervised scheduler services. |
+| `GET` | `/api/supervisor/process/{name}/logs` | Tails stdout/stderr logs from Supervisor XML-RPC or local log fallback. |
+| `GET` / `POST` | `/api/config/call-extraction` & `/api/config/testing` | Manage call filter settings (`all`/`whitelist`, `max_calls`) and sandbox test defaults. |
+
+---
+
+## Automated Test Suite (Positive, Negative & Dual-Engine)
+
+The test suite in `tests/` verifies positive workflows, boundary & Pydantic validation failures (`400`, `404`, `422`), security path-traversal/PII masking guards, non-destructive nonexistent-target handling, and live dual-engine parity without sending unsolicited WhatsApp messages or leaving mutated state:
+
+| Test File | Coverage |
+| :--- | :--- |
+| `tests/test_supervisor_and_dashboard.py` | UI routes (`/`, `/dashboard`, `/login`), Supervisor status/logs, config & schedule CRUD, call extraction & testing configs, media upload/serve/personalization, and `:9002` login redirects. |
+| `tests/test_waha_compatibility.py` | Core `/api/status`, `/api/status/unified`, `/api/waha/restart`, `/api/qr`, `/api/screenshot`, `/api/chats`, `/api/calls` envelope/warnings/raw/WAHA parity, and `422` validations. |
+| `tests/test_wap_exhaustive.py` | Full route matrix across UI, OpenAPI schema, PII masking, config/engine/schedule boundary errors (`400`/`404`/`422`) with clean rollback, Supervisor negative paths, 4-engine benchmark schema, auth & QR negatives, media path traversal checks, and safe non-existent contact/chat/group checks across `/api/sendText`, `/api/sendImage`, `/api/chats/*/messages`, `/api/calls` filters, and `/api/maintenance/auto-clean-media`. |
+
+### Running Tests
+
+```bash
+# Against local instance (default http://127.0.0.1:3001 & http://127.0.0.1:3005)
+pytest tests -v
+
+# Against remote Docker backend host from a client machine
+NO_PROXY="localhost,127.0.0.1,<CLIENT_HOST>,<BACKEND_HOST>" \
+WAP_URL="http://<BACKEND_HOST>:3001" \
+WAHA_URL="http://<BACKEND_HOST>:3005" \
+FILESERVER_URL="http://<CLIENT_HOST>:9002" \
+pytest tests -v
+```
+
+---
+
+## Architecture & AI Context Reference
+
+For detailed internals—concurrency locking, remote config/schedule synchronization, Docker environment variables, and public zero-leakage hygiene rules—see [context.md](context.md).
