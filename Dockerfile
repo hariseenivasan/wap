@@ -6,8 +6,9 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy source code and examples
+# Copy source code, assets, and examples
 COPY src/ ./src/
+COPY assets/ ./assets/
 COPY examples/ ./examples/
 
 # Environment configurations

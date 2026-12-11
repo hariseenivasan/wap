@@ -1,6 +1,7 @@
 import os
 import time
 import json
+import asyncio
 import configparser
 import xmlrpc.client
 import requests
@@ -35,8 +36,15 @@ async def lifespan(app: FastAPI):
         await browser.initialize()
     except Exception as e:
         print(f"[WAP Startup Notice]: Browser init postponed: {e}")
+    # Start WAHA health monitoring watchdog in background
+    watchdog_task = asyncio.create_task(waha_watchdog())
     yield
-    # Shutdown: cleanly close browser context to flush LevelDB
+    # Shutdown: cleanly cancel watchdog and close browser context to flush LevelDB
+    watchdog_task.cancel()
+    try:
+        await watchdog_task
+    except asyncio.CancelledError:
+        pass
     await browser.shutdown()
 
 app = FastAPI(
@@ -75,17 +83,36 @@ def get_supervisor_client():
             url = "http://127.0.0.1:9001/RPC2"
     return xmlrpc.client.ServerProxy(url)
 
+def get_waha_url(cfg: Optional[dict] = None) -> str:
+    """Resolve WAHA URL giving priority to explicit WAHA_URL environment override."""
+    env_url = os.getenv("WAHA_URL", "").strip()
+    if env_url:
+        return env_url.rstrip("/")
+    data = cfg if cfg is not None else load_wabot_config()
+    return str(data.get("waha_url", "http://127.0.0.1:3000")).rstrip("/")
+
+def get_waha_port(waha_url: str) -> int:
+    """Safely extract TCP port from WAHA URL."""
+    from urllib.parse import urlparse
+    parsed = urlparse(waha_url)
+    return parsed.port or (443 if parsed.scheme == "https" else 80 if parsed.scheme == "http" else 3000)
+
 def load_wabot_config() -> dict:
     if os.path.exists(WABOT_CONFIG_PATH):
         try:
             with open(WABOT_CONFIG_PATH, "r") as f:
-                return json.load(f)
+                cfg = json.load(f)
+                if os.getenv("WAHA_URL"):
+                    cfg["waha_url"] = os.getenv("WAHA_URL").rstrip("/")
+                if os.getenv("WAP_URL"):
+                    cfg["wap_url"] = os.getenv("WAP_URL").rstrip("/")
+                return cfg
         except Exception as e:
             print(f"[WAP Error]: Could not load config from {WABOT_CONFIG_PATH}: {e}")
     return {
         "engine": "wap",
-        "waha_url": "http://127.0.0.1:3000",
-        "wap_url": "http://127.0.0.1:3001",
+        "waha_url": os.getenv("WAHA_URL", "http://127.0.0.1:3000").rstrip("/"),
+        "wap_url": os.getenv("WAP_URL", "http://127.0.0.1:3001").rstrip("/"),
         "defaults": {
             "period_seconds": 600,
             "jitter_percentage": 15,
@@ -94,15 +121,38 @@ def load_wabot_config() -> dict:
     }
 
 def save_wabot_config(data: dict) -> bool:
-    if os.path.exists(os.path.dirname(WABOT_CONFIG_PATH)):
+    try:
+        cfg_dir = os.path.dirname(WABOT_CONFIG_PATH)
+        if cfg_dir:
+            os.makedirs(cfg_dir, exist_ok=True)
+        with open(WABOT_CONFIG_PATH, "w") as f:
+            json.dump(data, f, indent=4)
+        return True
+    except Exception as e:
+        print(f"[WAP Error]: Could not save config to {WABOT_CONFIG_PATH}: {e}")
+        return False
+
+async def waha_watchdog():
+    """Background watchdog ensuring WAHA session doesn't remain in FAILED or STOPPED state."""
+    while True:
         try:
-            with open(WABOT_CONFIG_PATH, "w") as f:
-                json.dump(data, f, indent=4)
-            return True
-        except Exception as e:
-            print(f"[WAP Error]: Could not save config to {WABOT_CONFIG_PATH}: {e}")
-            return False
-    return False
+            await asyncio.sleep(25)
+            waha_url = get_waha_url()
+            loop = asyncio.get_running_loop()
+            r = await loop.run_in_executor(None, lambda: requests.get(f"{waha_url}/api/sessions/default", timeout=3))
+            if r.status_code == 200:
+                data = r.json()
+                st = data.get("status")
+                if st in ("FAILED", "STOPPED"):
+                    print(f"[WAP WAHA Watchdog] Detected WAHA session '{st}'. Initiating auto-recovery...", flush=True)
+                    await loop.run_in_executor(None, lambda: requests.post(f"{waha_url}/api/sessions/default/stop", timeout=3))
+                    await asyncio.sleep(1)
+                    await loop.run_in_executor(None, lambda: requests.post(f"{waha_url}/api/sessions/default/start", timeout=5))
+                    print(f"[WAP WAHA Watchdog] WAHA restart request completed.", flush=True)
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            pass
 
 def load_wabot_schedules() -> list:
     if os.path.exists(WABOT_SCHEDULES_PATH):
@@ -115,21 +165,22 @@ def load_wabot_schedules() -> list:
     return []
 
 def save_wabot_schedules(schedules: list) -> bool:
-    if os.path.exists(os.path.dirname(WABOT_SCHEDULES_PATH)):
-        try:
-            if os.path.exists(WABOT_SCHEDULES_PATH):
-                try:
-                    import shutil
-                    shutil.copy2(WABOT_SCHEDULES_PATH, f"{WABOT_SCHEDULES_PATH}.bak")
-                except Exception:
-                    pass
-            with open(WABOT_SCHEDULES_PATH, "w", encoding="utf-8") as f:
-                json.dump(schedules, f, indent=4)
-            return True
-        except Exception as e:
-            print(f"[WAP Error]: Could not save schedules to {WABOT_SCHEDULES_PATH}: {e}")
-            return False
-    return False
+    try:
+        sched_dir = os.path.dirname(WABOT_SCHEDULES_PATH)
+        if sched_dir:
+            os.makedirs(sched_dir, exist_ok=True)
+        if os.path.exists(WABOT_SCHEDULES_PATH):
+            try:
+                import shutil
+                shutil.copy2(WABOT_SCHEDULES_PATH, f"{WABOT_SCHEDULES_PATH}.bak")
+            except Exception:
+                pass
+        with open(WABOT_SCHEDULES_PATH, "w", encoding="utf-8") as f:
+            json.dump(schedules, f, indent=4)
+        return True
+    except Exception as e:
+        print(f"[WAP Error]: Could not save schedules to {WABOT_SCHEDULES_PATH}: {e}")
+        return False
 
 def calculate_schedule_status(entry: dict) -> list:
     from datetime import datetime, date
@@ -580,7 +631,7 @@ async def control_process(name: str, action: str):
 
     # Special handling for WAP self-control
     if name == "wap":
-        mgr_script = "/home/erdos1/.gemini/config/skills/supervisor-services-manager/scripts/supervisor_manager.sh"
+        mgr_script = os.getenv("SUPERVISOR_MANAGER_SCRIPT", "")
         if action == "restart":
             def async_restart():
                 time.sleep(0.5)
@@ -593,7 +644,10 @@ async def control_process(name: str, action: str):
                             os.remove(lk)
                         except Exception:
                             pass
-                if os.path.exists(mgr_script):
+                if os.path.exists("/.dockerenv") and not os.path.exists(mgr_script):
+                    # In Docker container with restart policy, exiting triggers clean restart
+                    os.kill(os.getpid(), signal.SIGTERM)
+                elif os.path.exists(mgr_script):
                     subprocess.run([mgr_script, "restart", "wap"], check=False)
                 else:
                     try:
@@ -602,7 +656,7 @@ async def control_process(name: str, action: str):
                         time.sleep(0.5)
                         c.supervisor.startProcess("wap")
                     except Exception:
-                        pass
+                        os.kill(os.getpid(), signal.SIGTERM)
             import threading
             threading.Thread(target=async_restart, daemon=True).start()
             return {"success": True, "message": "Restarting WAP daemon in background..."}
@@ -658,9 +712,10 @@ async def get_process_logs(name: str, bytes_count: int = 8192):
     except Exception as e:
         # Fallback to local logs on disk
         stdout_content, stderr_content = "", ""
+        logs_dir = os.getenv("WABOT_LOGS_DIR", os.path.abspath(os.path.join(CURRENT_DIR, "../../logs")))
         log_map = {
-            "wabot": ("/home/erdos1/WABot/logs/wabot_out.log", "/home/erdos1/WABot/logs/wabot_err.log"),
-            "wap": ("/home/erdos1/WABot/logs/wap_out.log", "/home/erdos1/WABot/logs/wap_err.log"),
+            "wabot": (os.path.join(logs_dir, "wabot_out.log"), os.path.join(logs_dir, "wabot_err.log")),
+            "wap": (os.path.join(logs_dir, "wap_out.log"), os.path.join(logs_dir, "wap_err.log")),
         }
         if name in log_map:
             out_file, err_file = log_map[name]
@@ -714,7 +769,7 @@ async def get_status(engine: Optional[str] = Query(None, pattern="^(wap|waha)$")
     
     if target_engine == "waha":
         try:
-            waha_url = cfg.get("waha_url", "http://127.0.0.1:3000").rstrip("/")
+            waha_url = get_waha_url(cfg)
             r = requests.get(f"{waha_url}/api/sessions/default", timeout=3)
             if r.status_code == 200:
                 s_data = r.json()
@@ -757,11 +812,97 @@ async def get_status(engine: Optional[str] = Query(None, pattern="^(wap|waha)$")
         "uptimeSeconds": int(time.time() - browser.start_time)
     }
 
+@app.get("/api/status/unified", summary="Unified Status for both WAP and WAHA sessions")
+async def get_unified_status():
+    """
+    Returns aggregated real-time status for both WAP and WAHA sessions,
+    enabling WAP (:3001) to act as the single pane of glass.
+    """
+    cfg = load_wabot_config()
+    waha_url = get_waha_url(cfg)
+
+    # 1. WAP Status
+    wap_status = await browser.update_status_check()
+    wap_auth = (wap_status == "WORKING")
+
+    # 2. WAHA Status
+    loop = asyncio.get_running_loop()
+    waha_data = {}
+    waha_status = "UNREACHABLE"
+    waha_auth = False
+    waha_me = None
+    try:
+        r = await loop.run_in_executor(None, lambda: requests.get(f"{waha_url}/api/sessions/default", timeout=3))
+        if r.status_code == 200:
+            waha_data = r.json()
+            waha_status = waha_data.get("status", "UNKNOWN")
+            waha_auth = (waha_status == "WORKING")
+            waha_me = waha_data.get("me")
+        elif r.status_code == 404:
+            waha_status = "STOPPED"
+    except Exception:
+        waha_status = "UNREACHABLE"
+
+    overall = "HEALTHY" if (wap_auth and waha_auth) else ("DEGRADED" if (wap_auth or waha_auth) else "OFFLINE")
+
+    return {
+        "timestamp": int(time.time()),
+        "activeWabotEngine": cfg.get("engine", "wap"),
+        "overall": overall,
+        "wap": {
+            "engine": "wap",
+            "name": "WAP (Playwright Direct Web)",
+            "port": 3001,
+            "status": wap_status,
+            "authenticated": wap_auth,
+            "uptimeSeconds": int(time.time() - browser.start_time)
+        },
+        "waha": {
+            "engine": "waha",
+            "name": "WAHA (NOWEB REST API)",
+            "url": waha_url,
+            "port": get_waha_port(waha_url),
+            "status": waha_status,
+            "authenticated": waha_auth,
+            "me": waha_me,
+            "raw": waha_data
+        }
+    }
+
+@app.post("/api/waha/restart", summary="Restart / Recover WAHA default session")
+async def restart_waha():
+    """
+    Explicitly stops and restarts the WAHA session to recover from FAILED or WebSocket timeout states.
+    """
+    waha_url = get_waha_url()
+    loop = asyncio.get_running_loop()
+    try:
+        await loop.run_in_executor(None, lambda: requests.post(f"{waha_url}/api/sessions/default/stop", timeout=4))
+        await asyncio.sleep(1)
+        await loop.run_in_executor(None, lambda: requests.post(f"{waha_url}/api/sessions/default/start", timeout=6))
+        await asyncio.sleep(2)
+        r_check = await loop.run_in_executor(None, lambda: requests.get(f"{waha_url}/api/sessions/default", timeout=4))
+        curr_status = "UNKNOWN"
+        data = {}
+        if r_check.status_code == 200:
+            data = r_check.json()
+            curr_status = data.get("status", "UNKNOWN")
+        return {
+            "success": True,
+            "status": curr_status,
+            "session": "default",
+            "data": data,
+            "message": f"WAHA session restarted. Current status: {curr_status}"
+        }
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to restart WAHA session: {e}")
+
 @app.get("/api/benchmark", summary="Live Performance & Resource Comparison between WAP and WAHA")
 async def get_benchmark():
     cfg = load_wabot_config()
-    waha_url = cfg.get("waha_url", "http://127.0.0.1:3000").rstrip("/")
-    wap_url = cfg.get("wap_url", "http://127.0.0.1:3001").rstrip("/")
+    waha_url = get_waha_url(cfg)
+    wap_go_url = os.getenv("WAP_GO_URL", "http://127.0.0.1:3002").rstrip("/")
+    wap_rust_url = os.getenv("WAP_RUST_URL", "http://127.0.0.1:3003").rstrip("/")
     
     # 1. WAP Status
     wap_t0 = time.perf_counter()
@@ -789,8 +930,13 @@ async def get_benchmark():
     except Exception:
         waha_latency = 0.0
 
-    # 3. Docker stats for container resources
-    stats = {"wap": {"mem": "N/A", "cpu": "N/A"}, "waha": {"mem": "N/A", "cpu": "N/A"}}
+    # 3. Docker stats (when docker CLI is reachable)
+    stats = {
+        "wap": {"mem": "N/A", "cpu": "N/A"},
+        "waha": {"mem": "N/A", "cpu": "N/A"},
+        "wap_go": {"mem": "N/A", "cpu": "N/A"},
+        "wap_rust": {"mem": "N/A", "cpu": "N/A"}
+    }
     try:
         cmd = ["docker", "stats", "--no-stream", "--format", "{{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}"]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=3)
@@ -799,10 +945,70 @@ async def get_benchmark():
                 parts = line.split("\t")
                 if len(parts) >= 3:
                     cname = parts[0].strip()
-                    if "wap" in cname:
-                        stats["wap"] = {"mem": parts[1].strip(), "cpu": parts[2].strip()}
-                    elif "waha" in cname:
+                    if cname == "wap-go":
+                        stats["wap_go"] = {"mem": parts[1].strip(), "cpu": parts[2].strip()}
+                    elif cname == "wap-rust":
+                        stats["wap_rust"] = {"mem": parts[1].strip(), "cpu": parts[2].strip()}
+                    elif cname == "waha":
                         stats["waha"] = {"mem": parts[1].strip(), "cpu": parts[2].strip()}
+                    elif cname == "wap":
+                        stats["wap"] = {"mem": parts[1].strip(), "cpu": parts[2].strip()}
+    except Exception:
+        pass
+
+    # 4. GOWA / wap-go Ping & Status
+    go_t0 = time.perf_counter()
+    go_online = False
+    go_auth = False
+    go_status = "UNKNOWN"
+    try:
+        r_go = requests.get(f"{wap_go_url}/devices", auth=("admin", "admin"), timeout=2)
+        go_latency = round((time.perf_counter() - go_t0) * 1000, 2)
+        if r_go.status_code == 200:
+            go_online = True
+            go_data = r_go.json()
+            devs = go_data.get("results", [])
+            if devs:
+                go_status = devs[0].get("state", "disconnected").upper()
+                go_auth = (go_status == "CONNECTED")
+            else:
+                go_status = "NO_DEVICE"
+    except Exception:
+        go_latency = 0.0
+
+    # 5. wap-rust Ping & Status
+    rust_t0 = time.perf_counter()
+    rust_online = False
+    rust_auth = False
+    rust_status = "UNKNOWN"
+    try:
+        r_rust = requests.get(f"{wap_rust_url}/api/status", timeout=2)
+        rust_latency = round((time.perf_counter() - rust_t0) * 1000, 2)
+        if r_rust.status_code == 200:
+            rust_online = True
+            rdata = r_rust.json()
+            inner = rdata.get("data", {})
+            rust_status = inner.get("state", "UNKNOWN").upper()
+            rust_auth = (rust_status == "CONNECTED")
+    except Exception:
+        rust_latency = 0.0
+
+    # Measure Playwright + Chromium memory accurately inside current container or host
+    host_wap_mem = "N/A"
+    try:
+        ps_cmd = ["ps", "-eo", "comm=,rss="]
+        ps_proc = subprocess.run(ps_cmd, capture_output=True, text=True, timeout=2)
+        if ps_proc.returncode == 0:
+            total_kb = 0
+            for ln in ps_proc.stdout.strip().splitlines():
+                parts = ln.strip().split()
+                if len(parts) >= 2 and parts[-1].isdigit():
+                    cname = parts[0].lower()
+                    if any(k in cname for k in ["chrome", "chromium", "python", "uvicorn"]):
+                        total_kb += int(parts[-1])
+            if total_kb > 0:
+                env_tag = "Docker" if os.path.exists("/.dockerenv") else "Host DOM"
+                host_wap_mem = f"{round(total_kb / 1024, 1)} MB ({env_tag})"
     except Exception:
         pass
 
@@ -810,28 +1016,52 @@ async def get_benchmark():
         "timestamp": int(time.time()),
         "activeEngine": cfg.get("engine", "wap"),
         "wap": {
-            "name": "WAP (Playwright Direct Web)",
+            "name": "WAP-Py (Playwright Direct Web)",
             "port": 3001,
             "online": wap_online,
             "status": wap_status,
             "authenticated": wap_auth,
             "latencyMs": wap_latency,
-            "memory": stats["wap"]["mem"],
+            "memory": host_wap_mem if host_wap_mem != "N/A" else stats["wap"]["mem"],
             "cpu": stats["wap"]["cpu"],
-            "architecture": "Headless Chromium + Playwright DOM Automation",
-            "features": "WYSIWYT screenshot proofing, phone-code pairing, zero third-party bridge risk"
+            "architecture": "Headless Chromium + Playwright Python DOM Automation",
+            "features": "WYSIWYT screenshot proofing, phone-code pairing, zero bridge ban risk"
         },
         "waha": {
-            "name": "WAHA (WhatsApp HTTP API)",
-            "port": 3000,
+            "name": "WAHA (Node.js/Baileys/WPPConnect)",
+            "port": get_waha_port(waha_url),
             "online": waha_online,
             "status": waha_status,
             "authenticated": waha_auth,
             "latencyMs": waha_latency,
             "memory": stats["waha"]["mem"],
             "cpu": stats["waha"]["cpu"],
-            "architecture": "Node.js + whatsapp-web.js reverse-engineered bridge",
-            "features": "Standard WAHA endpoints, webhook streaming"
+            "architecture": "Node.js NestJS REST Bridge (NOWEB)",
+            "features": "Standard WAHA Swagger REST, webhook streaming"
+        },
+        "wap_go": {
+            "name": "WAP-Go (WhatsMeow REST Gateway)",
+            "port": 3002,
+            "online": go_online,
+            "status": go_status,
+            "authenticated": go_auth,
+            "latencyMs": go_latency,
+            "memory": stats["wap_go"]["mem"],
+            "cpu": stats["wap_go"]["cpu"],
+            "architecture": "Go + tulir/whatsmeow Pure WebSocket Protocol Daemon",
+            "features": "Ultra-low RAM (~14 MB), native SQLite session, multi-device REST API"
+        },
+        "wap_rust": {
+            "name": "WAP-Rust (OxideZap Async Client)",
+            "port": 3003,
+            "online": rust_online,
+            "status": rust_status,
+            "authenticated": rust_auth,
+            "latencyMs": rust_latency,
+            "memory": stats["wap_rust"]["mem"],
+            "cpu": stats["wap_rust"]["cpu"],
+            "architecture": "Pure Rust + Tokio + SQLite Proto Daemon (oxidezapd)",
+            "features": "Minimal resource usage (~14 MB), zero browser dependency, CLI + REST proxy"
         }
     }
 
@@ -853,9 +1083,18 @@ async def get_qr(
     
     if target_engine == "waha":
         try:
-            waha_url = cfg.get("waha_url", "http://127.0.0.1:3000").rstrip("/")
+            waha_url = get_waha_url(cfg)
             try:
-                requests.post(f"{waha_url}/api/sessions/start", json={"name": "default"}, timeout=3)
+                s_check = requests.get(f"{waha_url}/api/sessions/default", timeout=3)
+                if s_check.status_code == 200:
+                    curr_status = s_check.json().get("status")
+                    if curr_status in ["FAILED", "STOPPED"]:
+                        requests.post(f"{waha_url}/api/sessions/default/stop", timeout=3)
+                        requests.post(f"{waha_url}/api/sessions/default/logout", timeout=3)
+                        requests.post(f"{waha_url}/api/sessions/default/start", timeout=5)
+                        time.sleep(2)
+                else:
+                    requests.post(f"{waha_url}/api/sessions/start", json={"name": "default"}, timeout=3)
             except Exception:
                 pass
             waha_qr_url = f"{waha_url}/api/default/auth/qr?format=image"
@@ -885,13 +1124,23 @@ async def request_auth_code(req: RequestCodeBody):
     
     if target_engine == "waha":
         try:
-            waha_url = cfg.get("waha_url", "http://127.0.0.1:3000").rstrip("/")
+            waha_url = get_waha_url(cfg)
             raw_digits = re.sub(r'\D', '', req.phoneNumber)
             country_digits = re.sub(r'\D', '', req.countryCode) or "91"
             full_digits = raw_digits if raw_digits.startswith(country_digits) else f"{country_digits}{raw_digits}"
             
+            # Check WAHA status; if FAILED or STOPPED, cleanly reset session to SCAN_QR_CODE
             try:
-                requests.post(f"{waha_url}/api/sessions/start", json={"name": "default"}, timeout=3)
+                s_check = requests.get(f"{waha_url}/api/sessions/default", timeout=3)
+                if s_check.status_code == 200:
+                    curr_status = s_check.json().get("status")
+                    if curr_status in ["FAILED", "STOPPED"]:
+                        requests.post(f"{waha_url}/api/sessions/default/stop", timeout=3)
+                        requests.post(f"{waha_url}/api/sessions/default/logout", timeout=3)
+                        requests.post(f"{waha_url}/api/sessions/default/start", timeout=5)
+                        time.sleep(2)
+                else:
+                    requests.post(f"{waha_url}/api/sessions/start", json={"name": "default"}, timeout=3)
             except Exception:
                 pass
             
@@ -932,7 +1181,7 @@ async def send_text(req: SendTextRequest):
     clean_target = req.chatId.replace("@c.us", "").replace("@s.whatsapp.net", "").replace("@g.us", "").strip()
 
     if active_engine == "waha":
-        waha_url = cfg.get("waha_url", "http://127.0.0.1:3000")
+        waha_url = get_waha_url(cfg)
         try:
             payload = {
                 "chatId": f"{clean_target}@c.us" if "@" not in clean_target else clean_target,
@@ -977,7 +1226,7 @@ async def send_image(req: SendImageRequest):
         raise HTTPException(status_code=400, detail="Valid image file path or image_id must be provided.")
 
     if active_engine == "waha":
-        waha_url = cfg.get("waha_url", "http://127.0.0.1:3000")
+        waha_url = get_waha_url(cfg)
         try:
             import base64
             with open(target_path, "rb") as img_f:
@@ -1345,16 +1594,70 @@ async def delete_message(chat_id: str, message_id: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.get("/api/calls", summary="Extract Call Logs with Duration & Dialed Number")
+CALL_DURATION_EXPLANATION = {
+    "code": "CALL_DURATION_UNAVAILABLE_ON_WEB",
+    "field": "durationSeconds",
+    "affectedStatuses": ["answered"],
+    "limitation": "WhatsApp Web Multi-Device Companion Restriction",
+    "message": (
+        "WhatsApp Web is a multi-device companion client. WhatsApp syncs caller identity, "
+        "call type (audio/video), direction, and timestamp, but does NOT transmit talk-time "
+        "duration timers from the primary phone. For answered calls, durationSeconds is null; "
+        "only missed calls report 0s."
+    ),
+    "workaround": "Exact talk-time duration for calls handled on your smartphone is stored locally on the physical phone only."
+}
+
+WAHA_CALLS_EXPLANATION = {
+    "code": "CALL_HISTORY_UNAVAILABLE",
+    "field": "calls",
+    "affectedStatuses": ["*"],
+    "limitation": "WAHA Protocol Restriction",
+    "message": (
+        "WAHA (NOWEB/Baileys WebSocket protocol) does not expose historical call logs. "
+        "It only receives real-time incoming ringing events. Switch engine to WAP (or pass ?engine=wap) "
+        "to view historical calls (who, when, direction, audio/video)."
+    ),
+    "recommendedEngine": "wap"
+}
+
+@app.get(
+    "/api/calls",
+    summary="Extract Call Logs (with Companion Limitation Warnings)",
+    description=(
+        "Extracts historical call logs via WAP visual DOM automation. "
+        "Note: WhatsApp Web companion clients do not sync talk-time call duration timers from the primary phone "
+        "(answered calls return durationSeconds=null). Pass removeWarnings=true to omit static warnings from the envelope, "
+        "or format=raw for a legacy flat JSON array."
+    ),
+)
 async def get_calls(
     limit: int = 20,
     includeDetails: bool = True,
     missedOnly: bool = False,
     type: Optional[str] = Query(None, pattern="^(audio|video)$"),
-    contact: Optional[str] = None
+    contact: Optional[str] = None,
+    engine: Optional[str] = Query(None, pattern="^(wap|waha)$"),
+    format: str = Query("envelope", pattern="^(envelope|raw)$"),
+    removeWarnings: bool = Query(False, description="Set true to omit static warnings and explanation metadata")
 ):
     try:
         cfg = load_wabot_config()
+        target_engine = engine or cfg.get("engine", "wap")
+
+        if target_engine == "waha":
+            if format == "raw":
+                return []
+            res: Dict[str, Any] = {
+                "engine": "waha",
+                "count": 0,
+                "calls": []
+            }
+            if not removeWarnings:
+                res["warnings"] = [WAHA_CALLS_EXPLANATION]
+                res["explanation"] = WAHA_CALLS_EXPLANATION["message"]
+            return res
+
         call_cfg = cfg.get("call_extraction", {})
         contacts_filter = []
         if contact:
@@ -1365,13 +1668,26 @@ async def get_calls(
         effective_limit = min(limit, call_cfg.get("max_calls", 25))
         effective_details = includeDetails if includeDetails is not None else call_cfg.get("include_details", True)
 
-        return await browser.get_calls(
+        calls = await browser.get_calls(
             limit=effective_limit,
             include_details=effective_details,
             missed_only=missedOnly,
             call_type=type,
             contacts_filter=contacts_filter if contacts_filter else None
         )
+
+        if format == "raw":
+            return calls
+
+        res = {
+            "engine": "wap",
+            "count": len(calls),
+            "calls": calls
+        }
+        if not removeWarnings:
+            res["warnings"] = [CALL_DURATION_EXPLANATION]
+            res["explanation"] = CALL_DURATION_EXPLANATION["message"]
+        return res
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

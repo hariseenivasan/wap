@@ -14,12 +14,12 @@ WAP is a containerized, browser-backed REST API and web administration suite for
 ## 🌟 Key Capabilities
 
 ### 1. 📞 Historical Call Log Auditing (WAP Exclusive)
-* Extracts historical call records directly from WhatsApp Web's visual Calls tab and Call Info drawer:
-  * **Exact dialed / caller phone number** (even for non-synced contacts).
-  * **Call duration timers** (`14m 32s`, `0s (Missed)`).
+* Extracts historical call records directly from WhatsApp Web's visual Calls tab:
+  * **Dialed / caller contact names** and phone numbers (when unsaved digits appear).
   * Direction (`incoming`, `outgoing`) and media type (`audio`, `video`).
-  * Status classifications: `Answered (Web)` vs `Missed`.
-* Configurable call extraction modes: `all`, `whitelist`, or `blacklist` contact targeting (`GET` & `POST /api/config/call-extraction`).
+  * Status classifications: `answered` vs `missed` (`0s (Missed)` vs `"Not Available (Web Companion)"`).
+  * Built-in `warnings` & `explanation` metadata clarifying WhatsApp Web's companion sync boundary (toggleable via `?removeWarnings=true`).
+* Configurable call extraction modes: `all` or `whitelist` contact targeting (`GET` & `POST /api/config/call-extraction`).
 
 ### 2. 🎁 Greetings & Multi-Recipient Sequential Broadcast
 * **Email-Style Recipient Chips**: Quick multi-contact selection with instant autocomplete search.
@@ -59,7 +59,7 @@ WAP is a containerized, browser-backed REST API and web administration suite for
 | :--- | :--- | :--- |
 | **Protocol Layer** | Multi-Device Binary WebSockets | Visual DOM via Playwright Chromium |
 | **Historical Call Logs** | ❌ Not available over companion socket | ✅ Extracted from visual Calls tab & drawer |
-| **Dialed Numbers & Duration**| ❌ Not exposed in WebSocket sync | ✅ Parsed directly from Call Info DOM |
+| **Dialed Numbers & Duration**| ❌ Not exposed in WebSocket sync | ⚠️ Caller/time/video-vs-audio synced; missed = `0s`, answered duration unavailable on Web (`warnings` metadata explains) |
 | **Visual Telemetry** | Viewport stream or screenshots | ✅ Native viewport capture (`/api/screenshot`) |
 | **Group Media Auto-Purge** | Limited to message revokes | ✅ Dedicated DOM & API media scanner |
 | **Greeting Card Personalization**| ❌ External service needed | ✅ Built-in PIL typography & AI generation |
@@ -193,25 +193,47 @@ Generates thematic greeting cards on demand:
 
 #### `GET /api/calls`
 Extracts historical calls from WhatsApp Web's visual interface.
+
+> [!NOTE]
+> **WhatsApp Web Multi-Device Companion Limitation**: WhatsApp synchronizes caller identity, call type (`audio`/`video`), direction, repeat count, and timestamp to WhatsApp Web, **but does not transmit talk-time duration timers from the primary phone**. Missed calls report `"0s (Missed)"` (`durationSeconds: 0`), while answered calls report `"Not Available (Web Companion)"` (`durationSeconds: null`, `durationAvailability: "UNAVAILABLE_ON_WEB"`).
+
 * **Query Parameters**:
-  * `limit` (int, default: 25): Maximum records to retrieve.
-  * `includeDetails` (bool, default: true): Opens Call Info drawer for exact dialed numbers and duration.
+  * `limit` (int, default: 20): Maximum records to retrieve.
+  * `includeDetails` (bool, default: true): Parses extended DOM call details.
   * `missedOnly` (bool, default: false): Filter to missed calls.
+  * `type` (`audio` | `video`, optional): Filter by call media type.
+  * `engine` (`wap` | `waha`, optional): Query engine-specific call support (`waha` returns `calls: []` with `CALL_HISTORY_UNAVAILABLE` warning).
+  * `removeWarnings` (bool, default: false): Set `true` to omit `warnings` and `explanation` keys while keeping the JSON envelope object.
+  * `format` (`envelope` | `raw`, default: `envelope`): Pass `raw` for a legacy bare JSON array `[...]`.
 ```json
-[
-  {
-    "id": "call_0_1793952100",
-    "contactName": "Alex Carter",
-    "phoneNumber": "+1 234 567 8900",
-    "type": "audio",
-    "direction": "incoming",
-    "status": "answered",
-    "isMissed": false,
-    "duration": "12m 45s",
-    "durationSeconds": 765,
-    "timestamp": "Friday"
-  }
-]
+{
+  "engine": "wap",
+  "count": 2,
+  "calls": [
+    {
+      "id": "call_0_1793952100",
+      "contactName": "Alex Carter",
+      "phoneNumber": "+1 234 567 8900",
+      "type": "video",
+      "direction": "incoming",
+      "status": "answered",
+      "isMissed": false,
+      "duration": "Not Available (Web Companion)",
+      "durationSeconds": null,
+      "durationAvailability": "UNAVAILABLE_ON_WEB",
+      "timestamp": "Yesterday"
+    }
+  ],
+  "warnings": [
+    {
+      "code": "CALL_DURATION_UNAVAILABLE_ON_WEB",
+      "field": "durationSeconds",
+      "affectedStatuses": ["answered"],
+      "message": "WhatsApp Web multi-device companion protocol does not transmit talk-time duration timers from the primary phone."
+    }
+  ],
+  "explanation": "WhatsApp Web is a multi-device companion client..."
+}
 ```
 
 #### `GET /api/config/call-extraction` & `POST /api/config/call-extraction`
@@ -267,28 +289,27 @@ MIT License. See [LICENSE](LICENSE) for details.
 
 ---
 
-## 📊 Performance & Resource Comparison: WAP vs WAHA
+## 📊 Performance, Storage & GPU Acceleration Benchmark
 
-WAP and WAHA take two fundamentally different engineering approaches to WhatsApp automation. The table below outlines live production metrics gathered under parallel execution:
+Live container measurements gathered on Docker (`mcr.microsoft.com/playwright/python:v1.58.0-noble` vs `devlikeapro/waha:latest` on Ubuntu LXC):
 
-| Metric / Dimension | WAP (Playwright Direct Web) | WAHA (HTTP API - NOWEB / WEBJS) |
+| Metric / Dimension | WAP (Playwright Direct Web) | WAHA (`NOWEB` Baileys REST) |
 |---|---|---|
-| **Underlying Engine** | Headless Chromium + Playwright DOM Automation | Baileys Socket Protocol (`NOWEB`) or Puppeteer (`WEBJS`) |
-| **Default Port** | `3001` | `3000` |
-| **Docker Base Image** | `python:3.10-slim` (or `mcr.microsoft.com/playwright/python`) | `node:alpine` / custom Node container (`devlikeapro/waha`) |
-| **Docker Image Size** | ~1.4 GB (with Chromium & OS libs) | ~2.8 GB (`devlikeapro/waha:latest`) |
-| **RAM Footprint (Idle)** | ~180 MB - 250 MB (single browser tab) | ~420 MB - 680 MB (`NOWEB` / `WEBJS`) |
-| **RAM Footprint (Active / Heavy)** | ~700 MB - 1.3 GB (Chromium headless shell tree) | ~700 MB - 1.5 GB (Chromium + Node.js VM) |
-| **Session Disk Footprint** | ~300 MB (Chromium User Data cache, Service Workers) | ~32 MB (`NOWEB` socket state) to ~350 MB (`WEBJS`) |
-| **Status API Latency** | ~220 ms - 240 ms (live DOM state query) | ~6 ms - 15 ms (in-memory socket state) |
-| **Message Send Latency** | ~1.2 s - 2.5 s (human keystrokes, DOM dispatch, bubble verification) | ~0.5 s - 1.2 s (protocol socket emission) |
-| **Session Independence** | Isolated Chromium profile (`/app/userdata` or `./wap/userdata`) | Isolated Baileys/WebJS storage (`/app/.sessions`) |
-| **Visual Proofing (WYSIWYT)** | ✅ Full live viewport screenshot (`/api/screenshot`) | ❌ None (blind API / socket stream) |
-| **Phone-Code Pairing** | ✅ Built-in 8-character pairing code without QR | ✅ Supported via `/api/{session}/auth/request-code` |
-| **WhatsApp Web Banning Risk** | 🟢 Lowest (indistinguishable from genuine desktop Chrome browser) | 🟡 Moderate (reverse-engineered protocol/socket signatures) |
+| **Underlying Engine** | Headless Chromium + Playwright DOM Automation | Baileys WebSocket Protocol (`NOWEB`) |
+| **Default Port** | `3001` (`GET /api/status/unified` monitors both) | `3000` / `3005` |
+| **Docker Image Size** | **3.62 GB** (`v1.58.0-noble` base + Python deps + Chromium) | **4.15 GB** (`devlikeapro/waha:latest`) |
+| **RAM Footprint (Active Docker)** | **~703 MiB** (~3.2% CPU under active WhatsApp Web session) | **~382 MiB** (~0.25% CPU) |
+| **Session Disk Footprint** | **~882 MB** clean profile (grows to ~1.8 GB with Chromium cache) | **~29 MB** (`noweb` SQLite + auth store) |
+| **GUI / Hardware GPU Acceleration** | **Optional** — runs cleanly headless on `--enable-unsafe-swiftshader` without `/dev/dri`; passing `/dev/dri/renderD128` reduces CPU during canvas/video rendering | **Not Required / N/A** (pure socket protocol, zero rendering) |
+| **Visual Proofing (WYSIWYT)** | ✅ Full live viewport screenshot (`/api/screenshot`) | ❌ None (blind socket stream) |
+| **Phone-Code Pairing & Auto-Heal** | ✅ Native 8-char code + background WAHA health watchdog | ✅ Supported via `/api/{session}/auth/request-code` |
+| **WhatsApp Web Banning Risk** | 🟢 Lowest (standard Chromium desktop WhatsApp Web) | 🟡 Moderate (reverse-engineered WebSocket protocol) |
 
-### Session Isolation & Parallel Running
-Both engines run independently side-by-side without session collision:
-- **Port Isolation**: WAP runs on port `3001`; WAHA runs on port `3000`.
-- **Storage Isolation**: WAP saves session cookies to `userdata/`, whereas WAHA persists to `waha_sessions/`.
-- **Linked Devices**: WhatsApp natively supports up to 4 linked web devices concurrently on a single phone number. Both WAP and WAHA can be authenticated simultaneously to the same phone number as separate linked devices.
+### GUI Acceleration Architecture Note
+* **WAP (Playwright Chromium):** Hardware GPU acceleration (`/dev/dri`) is **not required**. Headless Chromium operates smoothly inside unprivileged Linux/Docker containers using software rasterization (`--enable-unsafe-swiftshader`) at ~3% idle CPU. If host `/dev/dri/renderD128` is available and passed through, Chromium VA-API offloads canvas/video decoding.
+* **Android Companion Containers (e.g., Waydroid):** Unlike WAP, Waydroid **requires** hardware OpenGL ES acceleration (`/dev/dri`) plus host kernel `binder_linux` modules (~3 GB RAM, ~4.5 GB AOSP disk), yet still cannot display phone-handled call durations in Companion Mode and triggers Play Integrity risks if used as Primary.
+
+### Remote / Split-Host Deployment & Session Isolation
+WAP can run containerized on a dedicated backend host (`<BACKEND_HOST>:3001`) alongside WAHA (`<BACKEND_HOST>:3005`) while lightweight scheduler clients run on a separate node:
+- Set `WAHA_URL`, `WAP_URL`, and `SUPERVISOR_URL` in `.env` (loaded by `docker-compose.yml` with `network_mode: host` and `shm_size: '1gb'` for Chromium stability).
+- Both engines can remain linked concurrently on the same WhatsApp account (WhatsApp allows up to 4 linked companion devices) and monitored side-by-side from port `3001` via `GET /api/status/unified`.

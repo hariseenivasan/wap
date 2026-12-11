@@ -1,0 +1,13 @@
+.git
+__pycache__/
+*.pyc
+userdata/
+session/
+uploads/
+config/
+venv/
+.venv/
+*.log
+*.png
+*.jpg
+*.jpeg

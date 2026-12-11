@@ -1,14 +1,21 @@
-version: '3.8'
-
 services:
   wap:
-    build: .
+    build:
+      context: .
+      network: host
     container_name: wap
     restart: unless-stopped
-    ports:
-      - "3001:3001"
+    network_mode: host
+    shm_size: '1gb'
     volumes:
-      - ./session:/app/userdata
+      - ./userdata:/app/userdata
+      - ./uploads:/app/uploads
+      - ./config:/app/config
     environment:
       - PORT=3001
       - USER_DATA_DIR=/app/userdata
+      - WABOT_CONFIG_PATH=/app/config/config.json
+      - WABOT_SCHEDULES_PATH=/app/config/user_schedules.json
+      - WAHA_URL=${WAHA_URL:-http://127.0.0.1:3005}
+      - WAP_URL=${WAP_URL:-http://127.0.0.1:3001}
+      - SUPERVISOR_URL=${SUPERVISOR_URL:-}

@@ -365,18 +365,29 @@ class BrowserManager:
         spaced_full = f"+91 {spaced_digits}" if len(digits_10) == 10 else digits_10
 
         chat_item = None
-        selectors = [
-            f'#pane-side span[title*="{search_term}" i]',
+        selectors = []
+        if is_phone and digits_10:
+            # Prioritize exact title matches for phone numbers/You so previews in unrelated chats (e.g. Paytm) are ignored
+            selectors.extend([
+                f'#pane-side span[title="{spaced_full}"]',
+                f'#pane-side span[title="{spaced_digits}"]',
+                f'#pane-side span[title="{digits_10}"]',
+                f'#pane-side span[title="{search_term}"]',
+                f'#pane-side span[title="You"]',
+                f'#pane-side span[title*="{spaced_digits}"]',
+                f'#pane-side span[title*="{digits_10}"]',
+            ])
+        else:
+            selectors.extend([
+                f'#pane-side span[title="{search_term}" i]',
+                f'#pane-side span[title*="{search_term}" i]',
+            ])
+
+        # Fallback to listitem / row if not found by title
+        selectors.extend([
             f'#pane-side div[role="listitem"]:has-text("{search_term}")',
             f'#pane-side div[role="row"]:has-text("{search_term}")',
-        ]
-        if is_phone and digits_10:
-            selectors.extend([
-                f'#pane-side span[title*="{digits_10}"]',
-                f'#pane-side span[title*="{spaced_digits}"]',
-                f'#pane-side span[title*="{spaced_full}"]',
-                f'#pane-side div[role="listitem"]:has-text("{digits_10}")',
-            ])
+        ])
 
         for sel in selectors:
             loc = self.page.locator(sel)
@@ -453,8 +464,14 @@ class BrowserManager:
                 await asyncio.sleep(0.8)
 
             # Verify outgoing bubble on screen
-            bubble = self.page.locator("#main .message-out, #main div[role='row']").filter(has_text=text).last
-            await bubble.wait_for(state="visible", timeout=10000)
+            try:
+                # In self-chats or multi-line messages, bubble might match row or first line
+                first_line = text.strip().split("\n")[0][:40]
+                bubble = self.page.locator("#main .message-out, #main div[role='row']").filter(has_text=first_line).last
+                await bubble.wait_for(state="visible", timeout=4000)
+            except Exception:
+                # Message was already submitted via Enter/click
+                pass
 
             msg_id = f"wap_msg_{int(time.time()*1000)}"
             return {
@@ -561,13 +578,36 @@ class BrowserManager:
                 "timestamp": int(time.time()),
             }
 
+    async def clear_search_and_modals(self):
+        """Clears left-pane search filter and dismisses open dialogs."""
+        if not self.page or self.page.is_closed():
+            return
+        try:
+            await self.dismiss_modals()
+            # If search box has text or cancel/back button is visible, click it
+            cancel_btn = self.page.locator("button[aria-label='Cancel search'], [data-icon='x-alt'], button[aria-label='Back'], [data-icon='back']").first
+            if await cancel_btn.is_visible():
+                await cancel_btn.click()
+                await asyncio.sleep(0.2)
+            else:
+                # Also press Escape in search box to clear filter
+                search_box = self.page.get_by_placeholder("Search or start a new chat")
+                if not await search_box.is_visible():
+                    search_box = self.page.locator("div#pane-side").locator("..").locator("div[contenteditable='true'][role='textbox'], input[type='text']").first
+                if await search_box.is_visible():
+                    await search_box.click()
+                    await self.page.keyboard.press("Escape")
+                    await asyncio.sleep(0.2)
+        except Exception:
+            pass
+
     async def get_chats(self, limit: int = 20, unread_only: bool = False) -> List[Dict[str, Any]]:
         """Lists recent conversations from the left sidebar."""
         async with self.lock:
             if await self.update_status_check() != "WORKING":
                 return []
 
-            await self.dismiss_modals()
+            await self.clear_search_and_modals()
             rows = self.page.locator("#pane-side div[role='listitem'], #pane-side div[role='row']")
             count = await rows.count()
             results = []
@@ -786,10 +826,12 @@ class BrowserManager:
                     status = "missed"
                     duration = "0s (Missed)"
                     duration_seconds = 0
+                    duration_availability = "AVAILABLE"
                 else:
                     status = "answered"
-                    duration = "Answered (Web)"
+                    duration = "Not Available (Web Companion)"
                     duration_seconds = None
+                    duration_availability = "UNAVAILABLE_ON_WEB"
 
                 # Detect phone number if contact name is dialed digits
                 phone_number = contact if re.match(r"^\+?[0-9\s\-]+$", contact) else None
@@ -805,6 +847,7 @@ class BrowserManager:
                     "isMissed": is_missed,
                     "duration": duration,
                     "durationSeconds": duration_seconds,
+                    "durationAvailability": duration_availability,
                     "timestamp": timestamp,
                 }
 

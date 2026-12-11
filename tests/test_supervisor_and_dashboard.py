@@ -3,11 +3,12 @@ Unit tests for WAP Unified Dashboard, Login view, Configuration, and Supervisor 
 Ensures zero credential leakage and verifies API conformance.
 """
 
+import os
 import pytest
 import requests
 
-BASE_URL = "http://127.0.0.1:3001"
-FILESERVER_URL = "http://127.0.0.1:9002"
+BASE_URL = os.environ.get("WAP_URL", "http://127.0.0.1:3001").rstrip("/")
+FILESERVER_URL = os.environ.get("FILESERVER_URL", "http://127.0.0.1:9002").rstrip("/")
 
 class TestDashboardAndSupervisorApi:
 

@@ -15,8 +15,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Install Playwright and its Linux OS-level dependencies via official playwright CLI
 RUN playwright install --with-deps chromium
 
-# Copy application source
+# Copy application source and assets
 COPY src/ ./src/
+COPY assets/ ./assets/
 COPY examples/ ./examples/
 
 ENV PYTHONUNBUFFERED=1

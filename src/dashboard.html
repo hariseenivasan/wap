@@ -691,10 +691,16 @@
         <span class="pulse-dot" id="wabot-pulse-dot"></span>
         <span id="wabot-daemon-text">WABOT: RUNNING</span>
       </span>
-      <!-- Engine Status Badge -->
-      <span id="engine-status-badge" class="badge badge-wap" style="background:#334155; color:#f8fafc; border:none;" title="Session Auth Health">
-        <span id="engine-status-text">HEALTH: CHECKING...</span>
+      <!-- Dual Engine Status Badges (Port 3001 Single Pane of Glass) -->
+      <span id="hdr-wap-badge" class="badge badge-wap" title="WAP Playwright Session (Port 3001)" onclick="switchTab('login')" style="cursor:pointer;">
+        <span class="pulse-dot" id="hdr-wap-dot"></span>
+        <span id="hdr-wap-text">WAP: CHECKING...</span>
       </span>
+      <span id="hdr-waha-badge" class="badge badge-waha" title="WAHA Session (Port 3000)" onclick="switchTab('login')" style="cursor:pointer;">
+        <span class="pulse-dot" id="hdr-waha-dot" style="background:#38bdf8;"></span>
+        <span id="hdr-waha-text">WAHA: CHECKING...</span>
+      </span>
+      <button id="btn-quick-restart-waha" onclick="restartWahaSession()" class="secondary" style="display:none; padding:0.25rem 0.6rem; font-size:0.75rem; margin:0; border-radius:9999px; background:#ef4444; color:#fff; border:none; cursor:pointer;" title="Click to auto-recover WAHA session">🔄 Fix WAHA</button>
     </div>
   </header>
 
@@ -765,48 +771,92 @@
           </div>
         </div>
 
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:1.25rem;">
-          <!-- WAP Card -->
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:1.25rem;">
+          <!-- WAP-Py Card -->
           <div style="background:#090d16; border:1px solid #10b981; border-radius:8px; padding:1.1rem;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
-              <h4 style="margin:0; color:#34d399; font-size:1.1rem; display:flex; align-items:center; gap:0.4rem;">
-                <span>🌐</span> WAP Engine (Playwright)
+              <h4 style="margin:0; color:#34d399; font-size:1.05rem; display:flex; align-items:center; gap:0.4rem;">
+                <span>🌐</span> WAP-Py (Playwright)
               </h4>
               <span id="bm-wap-status" class="badge" style="background:rgba(16,185,129,0.2); color:#34d399; border:1px solid #10b981;">ONLINE</span>
             </div>
             <div style="font-size:0.82rem; color:var(--text-muted); margin-bottom:0.75rem;">
-              Port: <code>3001</code> | Architecture: <strong>Direct Playwright Headless DOM</strong>
+              Port: <code>3001</code> | Arch: <strong>Playwright Python DOM</strong>
             </div>
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem; font-size:0.85rem; background:#0f172a; padding:0.75rem; border-radius:6px;">
               <div><span style="color:var(--text-muted);">API Latency:</span> <strong id="bm-wap-latency">-- ms</strong></div>
-              <div><span style="color:var(--text-muted);">Memory (RAM):</span> <strong id="bm-wap-mem">-- MB</strong></div>
+              <div><span style="color:var(--text-muted);">Memory:</span> <strong id="bm-wap-mem">-- MB</strong></div>
               <div><span style="color:var(--text-muted);">CPU Usage:</span> <strong id="bm-wap-cpu">-- %</strong></div>
               <div><span style="color:var(--text-muted);">Session Auth:</span> <strong id="bm-wap-auth">--</strong></div>
             </div>
             <div style="margin-top:0.6rem; font-size:0.78rem; color:#94a3b8;">
-              💡 <em>WYSIWYT screenshot proofing, live DOM inspector, zero third-party reverse-engineered bridge risk.</em>
+              💡 <em>WYSIWYT screenshot proofing, live DOM inspector, zero bridge risk.</em>
             </div>
           </div>
 
           <!-- WAHA Card -->
           <div style="background:#090d16; border:1px solid #38bdf8; border-radius:8px; padding:1.1rem;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
-              <h4 style="margin:0; color:#38bdf8; font-size:1.1rem; display:flex; align-items:center; gap:0.4rem;">
-                <span>⚡</span> WAHA Engine (HTTP API)
+              <h4 style="margin:0; color:#38bdf8; font-size:1.05rem; display:flex; align-items:center; gap:0.4rem;">
+                <span>⚡</span> WAHA (Node.js)
               </h4>
               <span id="bm-waha-status" class="badge" style="background:rgba(56,189,248,0.2); color:#38bdf8; border:1px solid #0284c7;">ONLINE</span>
             </div>
             <div style="font-size:0.82rem; color:var(--text-muted); margin-bottom:0.75rem;">
-              Port: <code>3000</code> | Architecture: <strong>Node.js + whatsapp-web.js bridge</strong>
+              Port: <code>3000</code> | Arch: <strong>Node.js NestJS NOWEB</strong>
             </div>
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem; font-size:0.85rem; background:#0f172a; padding:0.75rem; border-radius:6px;">
               <div><span style="color:var(--text-muted);">API Latency:</span> <strong id="bm-waha-latency">-- ms</strong></div>
-              <div><span style="color:var(--text-muted);">Memory (RAM):</span> <strong id="bm-waha-mem">-- MB</strong></div>
+              <div><span style="color:var(--text-muted);">Memory:</span> <strong id="bm-waha-mem">-- MB</strong></div>
               <div><span style="color:var(--text-muted);">CPU Usage:</span> <strong id="bm-waha-cpu">-- %</strong></div>
               <div><span style="color:var(--text-muted);">Session Auth:</span> <strong id="bm-waha-auth">--</strong></div>
             </div>
             <div style="margin-top:0.6rem; font-size:0.78rem; color:#94a3b8;">
-              💡 <em>Industry-standard WAHA REST endpoints, webhook event subscriptions, multi-session ready.</em>
+              💡 <em>Standard WAHA Swagger REST, webhook event subscriptions.</em>
+            </div>
+          </div>
+
+          <!-- WAP-Go Card -->
+          <div style="background:#090d16; border:1px solid #06b6d4; border-radius:8px; padding:1.1rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+              <h4 style="margin:0; color:#22d3ee; font-size:1.05rem; display:flex; align-items:center; gap:0.4rem;">
+                <span>🐹</span> WAP-Go (WhatsMeow)
+              </h4>
+              <span id="bm-go-status" class="badge" style="background:rgba(6,182,212,0.2); color:#22d3ee; border:1px solid #06b6d4;">ONLINE</span>
+            </div>
+            <div style="font-size:0.82rem; color:var(--text-muted); margin-bottom:0.75rem;">
+              Port: <code>3002</code> | Arch: <strong>Go Pure WS Protocol</strong>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem; font-size:0.85rem; background:#0f172a; padding:0.75rem; border-radius:6px;">
+              <div><span style="color:var(--text-muted);">API Latency:</span> <strong id="bm-go-latency">-- ms</strong></div>
+              <div><span style="color:var(--text-muted);">Memory:</span> <strong id="bm-go-mem">-- MB</strong></div>
+              <div><span style="color:var(--text-muted);">CPU Usage:</span> <strong id="bm-go-cpu">-- %</strong></div>
+              <div><span style="color:var(--text-muted);">Session Auth:</span> <strong id="bm-go-auth">--</strong></div>
+            </div>
+            <div style="margin-top:0.6rem; font-size:0.78rem; color:#94a3b8;">
+              💡 <em>Ultra-low RAM (~14 MB), SQLite session store, native Go concurrency.</em>
+            </div>
+          </div>
+
+          <!-- WAP-Rust Card -->
+          <div style="background:#090d16; border:1px solid #f97316; border-radius:8px; padding:1.1rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+              <h4 style="margin:0; color:#fb923c; font-size:1.05rem; display:flex; align-items:center; gap:0.4rem;">
+                <span>🦀</span> WAP-Rust (OxideZap)
+              </h4>
+              <span id="bm-rust-status" class="badge" style="background:rgba(249,115,22,0.2); color:#fb923c; border:1px solid #f97316;">ONLINE</span>
+            </div>
+            <div style="font-size:0.82rem; color:var(--text-muted); margin-bottom:0.75rem;">
+              Port: <code>3003</code> | Arch: <strong>Rust Tokio Protocol</strong>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem; font-size:0.85rem; background:#0f172a; padding:0.75rem; border-radius:6px;">
+              <div><span style="color:var(--text-muted);">API Latency:</span> <strong id="bm-rust-latency">-- ms</strong></div>
+              <div><span style="color:var(--text-muted);">Memory:</span> <strong id="bm-rust-mem">-- MB</strong></div>
+              <div><span style="color:var(--text-muted);">CPU Usage:</span> <strong id="bm-rust-cpu">-- %</strong></div>
+              <div><span style="color:var(--text-muted);">Session Auth:</span> <strong id="bm-rust-auth">--</strong></div>
+            </div>
+            <div style="margin-top:0.6rem; font-size:0.78rem; color:#94a3b8;">
+              💡 <em>Minimal footprint (~14 MB), zero garbage collection, pure compiled binary.</em>
             </div>
           </div>
         </div>
@@ -857,7 +907,7 @@
             <div>
               <strong>Supervisor Configuration Notice:</strong> <code>wap</code> is currently active. To permanently register <code>wap.conf</code> in Supervisor so it autostarts on system/container boot, run from your interactive terminal:
               <div style="background:#090d16; border:1px solid #334155; border-radius:6px; padding:0.5rem 0.75rem; margin-top:0.4rem; font-family:monospace; color:#38bdf8; word-break:break-all; user-select:all;">
-                sudo mount -o remount,rw /etc &amp;&amp; sudo cp /home/erdos1/WABot/wap.conf /etc/supervisor/conf.d/wap.conf &amp;&amp; sudo supervisorctl reread &amp;&amp; sudo supervisorctl update &amp;&amp; sudo mount -o remount,ro /etc
+                sudo mount -o remount,rw /etc &amp;&amp; sudo cp /path/to/wap.conf /etc/supervisor/conf.d/wap.conf &amp;&amp; sudo supervisorctl reread &amp;&amp; sudo supervisorctl update &amp;&amp; sudo mount -o remount,ro /etc
               </div>
             </div>
           </div>
@@ -1082,6 +1132,18 @@
 
         <!-- SUBVIEW 1: CALL LOGS & EXTRACTION -->
         <div id="subview-calls">
+          <!-- Dynamic Companion / Protocol Warning Banner -->
+          <div id="calls-api-warning" style="display:none; background:rgba(245, 158, 11, 0.12); border-left:4px solid #f59e0b; padding:1rem; border-radius:6px; margin-bottom:1rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.35rem;">
+              <h4 id="calls-api-warning-title" style="margin:0; color:#fbbf24; font-size:0.95rem;">⚠️ Platform Limitation Notice</h4>
+              <button onclick="toggleCallWarningsFlag()" id="btn-toggle-call-warnings" class="secondary" style="padding:0.2rem 0.65rem; font-size:0.75rem; margin:0;">Hide Warnings (removeWarnings=true)</button>
+            </div>
+            <p id="calls-api-warning-text" style="margin:0; font-size:0.86rem; line-height:1.5; color:#fde68a;"></p>
+          </div>
+          <div id="calls-api-warning-hidden" style="display:none; text-align:right; margin-bottom:0.65rem;">
+            <button onclick="toggleCallWarningsFlag()" class="secondary" style="padding:0.2rem 0.65rem; font-size:0.75rem; margin:0;">ℹ️ Show API Warnings (removeWarnings=false)</button>
+          </div>
+
           <!-- WAHA Warning when in WAHA mode -->
           <div id="waha-call-warning" style="display:none; background:rgba(59, 130, 246, 0.15); border-left:4px solid #3b82f6; padding:1rem; border-radius:6px; margin-bottom:1.5rem;">
             <h4 style="margin:0 0 0.5rem 0; color:#60a5fa;">ℹ️ Current Active Engine: WAHA</h4>
@@ -1433,18 +1495,60 @@
           <div>
             <h3 style="margin:0;">WhatsApp Authentication & Session Linking</h3>
             <p style="color:var(--text-muted); font-size:0.85rem; margin:0.3rem 0 0 0;">
-              Link your WhatsApp account to active engine (<span id="login-engine-name" style="color:#38bdf8; font-weight:700;">WAP</span>).
+              Pair WhatsApp to your engine via QR code or 8-character phone pairing code.
             </p>
           </div>
-          <div>
+          <div style="display:flex; gap:0.5rem; align-items:center;">
+            <label for="pair-target-engine" style="font-size:0.82rem; margin:0; color:var(--text-muted); font-weight:600;">Pair Target:</label>
+            <select id="pair-target-engine" onchange="switchPairTargetEngine(this.value)" style="margin:0; padding:0.35rem 0.8rem; font-size:0.85rem; background:#0f172a; color:#38bdf8; border:1px solid #38bdf8; border-radius:6px; font-weight:700;">
+              <option value="waha">WAHA (REST API)</option>
+              <option value="wap">WAP (Port 3001 - Playwright DOM)</option>
+            </select>
             <a href="/login" target="_blank" role="button" class="secondary" style="padding:0.4rem 1rem; font-size:0.85rem;">
-              ↗️ Open Dedicated Login Hub
+              ↗️ Open Login Hub
             </a>
           </div>
         </div>
 
+        <!-- Live Dual Engine Sessions Status (Single Pane of Glass on Port 3001) -->
+        <div style="background:#090d16; border:1px solid #1e293b; border-radius:8px; padding:1.25rem; margin-bottom:1.5rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem;">
+            <div style="font-weight:700; font-size:0.95rem; color:#f8fafc; display:flex; align-items:center; gap:0.5rem;">
+              <span>⚡ Parallel WhatsApp Sessions Status (Port 3001 Single Pane)</span>
+            </div>
+            <button onclick="restartWahaSession()" id="btn-reconnect-waha" class="secondary" style="padding:0.35rem 0.8rem; font-size:0.8rem; margin:0; cursor:pointer;">
+              🔄 Restart WAHA Session
+            </button>
+          </div>
+          <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:1rem;">
+            <!-- WAP Engine Card -->
+            <div style="background:#0f172a; border:1px solid #10b981; border-radius:6px; padding:1rem;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
+                <span style="font-weight:700; color:#34d399; font-size:0.85rem;">WAP-Py (Port 3001)</span>
+                <span id="dual-wap-status-pill" class="badge badge-wap" style="font-size:0.75rem; padding:0.2rem 0.5rem;">WORKING</span>
+              </div>
+              <div style="font-size:0.8rem; color:#cbd5e1; line-height:1.5;">
+                <div><strong>Auth:</strong> <span id="dual-wap-auth">Authenticated</span></div>
+                <div><strong>Engine:</strong> Playwright DOM WYSIWYT</div>
+                <div><strong>Uptime:</strong> <span id="dual-wap-uptime">0s</span></div>
+              </div>
+            </div>
+            <!-- WAHA Engine Card -->
+            <div style="background:#0f172a; border:1px solid #3b82f6; border-radius:6px; padding:1rem;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
+                <span style="font-weight:700; color:#60a5fa; font-size:0.85rem;">WAHA (<span id="dual-waha-port-title">Port 3000</span>)</span>
+                <span id="dual-waha-status-pill" class="badge badge-waha" style="font-size:0.75rem; padding:0.2rem 0.5rem;">WORKING</span>
+              </div>
+              <div style="font-size:0.8rem; color:#cbd5e1; line-height:1.5;">
+                <div><strong>Auth:</strong> <span id="dual-waha-auth">Authenticated</span></div>
+                <div><strong>Account:</strong> <span id="dual-waha-profile">Checking...</span></div>
+                <div><strong>Auto-Heal Watchdog:</strong> <span style="color:#34d399;">Active (every 25s)</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="grid">
-          <!-- QR Code Option -->
           <div style="text-align:center; background:#0f172a; padding:1.5rem; border-radius:8px; border:1px solid var(--border-color);">
             <h4 style="margin-top:0;">Option 1: QR Code Pairing</h4>
             <p style="color:var(--text-muted); font-size:0.85rem;">Scan this QR code with WhatsApp (Linked Devices &gt; Link a device):</p>
@@ -1627,6 +1731,25 @@
       }
     }
 
+    async function restartWahaSession() {
+      const btn = document.getElementById('btn-reconnect-waha');
+      const quickBtn = document.getElementById('btn-quick-restart-waha');
+      const origText = btn ? btn.textContent : '';
+      if (btn) { btn.textContent = '⏳ Restarting WAHA...'; btn.disabled = true; }
+      if (quickBtn) { quickBtn.textContent = '⏳ Fixing...'; quickBtn.disabled = true; }
+      try {
+        const res = await fetch('/api/waha/restart', { method: 'POST' });
+        const data = await res.json();
+        alert(data.message || 'WAHA session restarted');
+        await loadStatus();
+      } catch (err) {
+        alert('Failed to restart WAHA: ' + err);
+      } finally {
+        if (btn) { btn.textContent = origText; btn.disabled = false; }
+        if (quickBtn) { quickBtn.textContent = '🔄 Fix WAHA'; quickBtn.disabled = false; }
+      }
+    }
+
     async function loadStatus() {
       try {
         const res = await fetch('/api/status');
@@ -1642,10 +1765,83 @@
         updateEngineBadges(activeEngine, data.status);
         document.getElementById('stat-active-engine').textContent = activeEngine.toUpperCase();
         document.getElementById('stat-auth-status').textContent = data.authenticated ? "Authenticated (WORKING)" : data.status;
-        const portNum = (activeEngine === 'wap') ? '3001' : '3000';
+        const wahaUrlPort = (currentConfig && currentConfig.waha_url && currentConfig.waha_url.includes(':3005')) ? '3005' : '3000';
+        const portNum = (activeEngine === 'wap') ? '3001' : wahaUrlPort;
         document.getElementById('stat-engine-port').textContent = `${portNum} (${data.uptimeSeconds || 0}s)`;
         const loginEngineEl = document.getElementById('login-engine-name');
         if (loginEngineEl) loginEngineEl.textContent = activeEngine.toUpperCase();
+
+        // Query Unified Dual Session Status (Port 3001 Single Pane of Glass)
+        try {
+          const uRes = await fetch('/api/status/unified');
+          if (uRes.ok) {
+            const uData = await uRes.json();
+            const wap = uData.wap || {};
+            const waha = uData.waha || {};
+
+            // Header WAP Badge
+            const hdrWapText = document.getElementById('hdr-wap-text');
+            const hdrWapDot = document.getElementById('hdr-wap-dot');
+            const hdrWapBadge = document.getElementById('hdr-wap-badge');
+            if (hdrWapText) hdrWapText.textContent = `WAP: ${wap.status || 'UNKNOWN'}`;
+            if (hdrWapDot) hdrWapDot.style.background = wap.authenticated ? '#34d399' : '#f87171';
+            if (hdrWapBadge) {
+              hdrWapBadge.style.color = wap.authenticated ? '#34d399' : '#f87171';
+              hdrWapBadge.style.borderColor = wap.authenticated ? '#10b981' : '#ef4444';
+            }
+
+            // Header WAHA Badge
+            const hdrWahaText = document.getElementById('hdr-waha-text');
+            const hdrWahaDot = document.getElementById('hdr-waha-dot');
+            const hdrWahaBadge = document.getElementById('hdr-waha-badge');
+            const quickBtn = document.getElementById('btn-quick-restart-waha');
+            if (hdrWahaText) hdrWahaText.textContent = `WAHA: ${waha.status || 'UNKNOWN'}`;
+            if (hdrWahaDot) hdrWahaDot.style.background = waha.authenticated ? '#38bdf8' : '#f87171';
+            if (hdrWahaBadge) {
+              hdrWahaBadge.style.color = waha.authenticated ? '#38bdf8' : '#f87171';
+              hdrWahaBadge.style.borderColor = waha.authenticated ? '#3b82f6' : '#ef4444';
+            }
+            if (quickBtn) {
+              quickBtn.style.display = (waha.status === 'FAILED' || waha.status === 'STOPPED' || waha.status === 'UNREACHABLE') ? 'inline-block' : 'none';
+            }
+
+            // Tab 5 Dual Session Card
+            const dWapPill = document.getElementById('dual-wap-status-pill');
+            const dWapAuth = document.getElementById('dual-wap-auth');
+            const dWapUptime = document.getElementById('dual-wap-uptime');
+            if (dWapPill) {
+              dWapPill.textContent = wap.status || 'UNKNOWN';
+              dWapPill.style.background = wap.authenticated ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.2)';
+              dWapPill.style.color = wap.authenticated ? '#34d399' : '#f87171';
+              dWapPill.style.borderColor = wap.authenticated ? '#10b981' : '#ef4444';
+            }
+            if (dWapAuth) dWapAuth.textContent = wap.authenticated ? '✅ Authenticated' : '⏳ Awaiting Login';
+            if (dWapUptime) dWapUptime.textContent = `${wap.uptimeSeconds || 0}s`;
+
+            const dWahaPill = document.getElementById('dual-waha-status-pill');
+            const dWahaAuth = document.getElementById('dual-waha-auth');
+            const dWahaProf = document.getElementById('dual-waha-profile');
+            const dWahaPortTitle = document.getElementById('dual-waha-port-title');
+            if (dWahaPortTitle && waha.port) dWahaPortTitle.textContent = `Port ${waha.port}`;
+            if (dWahaPill) {
+              dWahaPill.textContent = waha.status || 'UNKNOWN';
+              dWahaPill.style.background = waha.authenticated ? 'rgba(56,189,248,0.2)' : 'rgba(239,68,68,0.2)';
+              dWahaPill.style.color = waha.authenticated ? '#38bdf8' : '#f87171';
+              dWahaPill.style.borderColor = waha.authenticated ? '#3b82f6' : '#ef4444';
+            }
+            if (dWahaAuth) dWahaAuth.textContent = waha.authenticated ? '✅ Authenticated' : `❌ ${waha.status}`;
+            if (dWahaProf) {
+              if (waha.me && waha.me.id) {
+                const pName = waha.me.pushName ? `${waha.me.pushName} ` : '';
+                dWahaProf.textContent = `${pName}(${waha.me.id.split('@')[0]})`;
+              } else {
+                dWahaProf.textContent = 'None / Disconnected';
+              }
+            }
+          }
+        } catch (uErr) {
+          console.warn("Unified status poll error:", uErr);
+        }
 
         // Select active engine in config tab if not dirty
         if (!document.getElementById('confirm-modal').style.display || document.getElementById('confirm-modal').style.display === 'none') {
@@ -1704,6 +1900,48 @@
         if (wahaAuth) {
           wahaAuth.textContent = waha.authenticated ? '✅ Authenticated' : (waha.online ? '⏳ Awaiting Scan' : '❌ Offline');
           wahaAuth.style.color = waha.authenticated ? '#34d399' : (waha.online ? '#fbbf24' : '#f87171');
+        }
+
+        // Update WAP-Go Card
+        const goData = data.wap_go || {};
+        const goStatusEl = document.getElementById('bm-go-status');
+        if (goStatusEl) {
+          goStatusEl.textContent = goData.online ? goData.status : 'OFFLINE';
+          goStatusEl.style.background = goData.online ? 'rgba(6,182,212,0.2)' : 'rgba(239,68,68,0.2)';
+          goStatusEl.style.color = goData.online ? '#22d3ee' : '#f87171';
+          goStatusEl.style.borderColor = goData.online ? '#06b6d4' : '#ef4444';
+        }
+        const goLat = document.getElementById('bm-go-latency');
+        if (goLat) goLat.textContent = `${goData.latencyMs || 0} ms`;
+        const goMem = document.getElementById('bm-go-mem');
+        if (goMem) goMem.textContent = goData.memory || 'N/A';
+        const goCpu = document.getElementById('bm-go-cpu');
+        if (goCpu) goCpu.textContent = goData.cpu || 'N/A';
+        const goAuth = document.getElementById('bm-go-auth');
+        if (goAuth) {
+          goAuth.textContent = goData.authenticated ? '✅ Authenticated' : (goData.online ? '⏳ Disconnected' : '❌ Offline');
+          goAuth.style.color = goData.authenticated ? '#34d399' : (goData.online ? '#fbbf24' : '#f87171');
+        }
+
+        // Update WAP-Rust Card
+        const rustData = data.wap_rust || {};
+        const rustStatusEl = document.getElementById('bm-rust-status');
+        if (rustStatusEl) {
+          rustStatusEl.textContent = rustData.online ? rustData.status : 'OFFLINE';
+          rustStatusEl.style.background = rustData.online ? 'rgba(249,115,22,0.2)' : 'rgba(239,68,68,0.2)';
+          rustStatusEl.style.color = rustData.online ? '#fb923c' : '#f87171';
+          rustStatusEl.style.borderColor = rustData.online ? '#f97316' : '#ef4444';
+        }
+        const rustLat = document.getElementById('bm-rust-latency');
+        if (rustLat) rustLat.textContent = `${rustData.latencyMs || 0} ms`;
+        const rustMem = document.getElementById('bm-rust-mem');
+        if (rustMem) rustMem.textContent = rustData.memory || 'N/A';
+        const rustCpu = document.getElementById('bm-rust-cpu');
+        if (rustCpu) rustCpu.textContent = rustData.cpu || 'N/A';
+        const rustAuth = document.getElementById('bm-rust-auth');
+        if (rustAuth) {
+          rustAuth.textContent = rustData.authenticated ? '✅ Authenticated' : (rustData.online ? '⏳ Awaiting Scan' : '❌ Offline');
+          rustAuth.style.color = rustData.authenticated ? '#34d399' : (rustData.online ? '#fbbf24' : '#f87171');
         }
       } catch (e) {
         console.warn("Benchmark error:", e);
@@ -2102,13 +2340,20 @@
 
     async function saveConfigDirectly() {
       const statusSpan = document.getElementById('save-status');
-      statusSpan.textContent = 'Saving configuration...';
+      if (statusSpan) {
+        statusSpan.style.color = '#38bdf8';
+        statusSpan.textContent = 'Saving configuration...';
+      }
 
       try {
+        const periodEl = document.getElementById('cfg-period');
+        const jitterEl = document.getElementById('cfg-jitter');
+        const unreadEl = document.getElementById('cfg-unread');
+
         const payload = {
-          period_seconds: parseInt(document.getElementById('cfg-period').value, 10),
-          jitter_percentage: parseInt(document.getElementById('cfg-jitter').value, 10),
-          unread_label: document.getElementById('cfg-unread').value
+          period_seconds: periodEl ? parseInt(periodEl.value, 10) : 600,
+          jitter_percentage: jitterEl ? parseInt(jitterEl.value, 10) : 15,
+          unread_label: unreadEl ? unreadEl.value : "unread message"
         };
 
         const res = await fetch('/api/config', {
@@ -2118,30 +2363,64 @@
         });
 
         if (res.ok) {
-          statusSpan.style.color = '#34d399';
-          statusSpan.textContent = '✅ Configuration saved successfully!';
-          setTimeout(() => { statusSpan.textContent = ''; }, 3000);
+          if (statusSpan) {
+            statusSpan.style.color = '#34d399';
+            statusSpan.textContent = '✅ Configuration saved successfully!';
+            setTimeout(() => { statusSpan.textContent = ''; }, 3000);
+          }
+        } else {
+          const errData = await res.json().catch(() => ({}));
+          if (statusSpan) {
+            statusSpan.style.color = '#ef4444';
+            statusSpan.textContent = `❌ ${errData.detail || 'Failed to save'}`;
+          }
         }
       } catch (err) {
-        statusSpan.style.color = '#ef4444';
-        statusSpan.textContent = `Error: ${err.message}`;
+        if (statusSpan) {
+          statusSpan.style.color = '#ef4444';
+          statusSpan.textContent = `Error: ${err.message}`;
+        }
       }
+    }
+
+    let removeCallWarnings = false;
+
+    function toggleCallWarningsFlag() {
+      removeCallWarnings = !removeCallWarnings;
+      loadCallLogs();
     }
 
     async function loadCallLogs() {
       const tbody = document.getElementById('calls-table-body');
       const wahaWarning = document.getElementById('waha-call-warning');
+      const apiWarningBox = document.getElementById('calls-api-warning');
+      const apiWarningText = document.getElementById('calls-api-warning-text');
+      const apiWarningBtn = document.getElementById('btn-toggle-call-warnings');
 
       if (activeEngine === 'waha') {
-        wahaWarning.style.display = 'block';
+        if (wahaWarning) wahaWarning.style.display = 'block';
       } else {
-        wahaWarning.style.display = 'none';
+        if (wahaWarning) wahaWarning.style.display = 'none';
       }
 
       tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--text-muted);">Fetching call logs...</td></tr>';
       try {
-        const res = await fetch('/api/calls?limit=25&includeDetails=true');
-        const calls = await res.json();
+        const res = await fetch(`/api/calls?limit=25&includeDetails=true&removeWarnings=${removeCallWarnings ? 'true' : 'false'}`);
+        const payload = await res.json();
+        const calls = Array.isArray(payload) ? payload : (payload.calls || []);
+        const warnings = (!Array.isArray(payload) && Array.isArray(payload.warnings)) ? payload.warnings : [];
+
+        const hiddenBar = document.getElementById('calls-api-warning-hidden');
+        if (apiWarningBox && apiWarningText) {
+          if (warnings.length > 0 && !removeCallWarnings) {
+            apiWarningBox.style.display = 'block';
+            apiWarningText.textContent = warnings.map(w => w.message || w.description || '').filter(Boolean).join(' ');
+            if (hiddenBar) hiddenBar.style.display = 'none';
+          } else {
+            apiWarningBox.style.display = 'none';
+            if (hiddenBar) hiddenBar.style.display = removeCallWarnings ? 'block' : 'none';
+          }
+        }
         
         if (!calls || calls.length === 0) {
           tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--text-muted);">No call logs recorded.</td></tr>';
@@ -2155,7 +2434,7 @@
             <td><span class="badge-tag ${c.type === 'video' ? 'tag-video' : 'tag-audio'}">${escapeHtml(c.type || 'audio')}</span></td>
             <td><span style="text-transform:capitalize;">${escapeHtml(c.direction || 'incoming')}${c.callCount && c.callCount > 1 ? ` (${c.callCount})` : ''}</span></td>
             <td><span class="badge-tag ${c.isMissed ? 'tag-missed' : 'tag-answered'}">${escapeHtml(c.status || (c.isMissed ? 'missed' : 'answered'))}</span></td>
-            <td><strong>${escapeHtml(c.duration || (c.isMissed ? '0s' : 'Answered'))}</strong></td>
+            <td><strong>${escapeHtml(c.duration || (c.isMissed ? '0s' : 'Not Available (Web Companion)'))}</strong></td>
             <td style="color:var(--text-muted); font-size:0.85rem;">${escapeHtml(c.timestamp || '-')}</td>
             <td>
               <button onclick="quickTextContact('${escapeAttr(c.phoneNumber || c.contactName)}')" class="secondary" style="padding:0.2rem 0.55rem; font-size:0.75rem; border-radius:4px; margin:0;">💬 Text</button>
@@ -2172,9 +2451,21 @@
       if (img) img.src = '/api/screenshot?t=' + Date.now();
     }
 
+    function switchPairTargetEngine(eng) {
+      window.selectedPairEngine = eng;
+      refreshQr();
+      const codeBox = document.getElementById('dash-code-box');
+      if (codeBox) codeBox.style.display = 'none';
+      const feedback = document.getElementById('dash-code-feedback');
+      if (feedback) feedback.textContent = '';
+      const btn = document.getElementById('btn-dash-request-code');
+      if (btn) btn.textContent = `🔗 Request 8-Character Pairing Code for ${eng.toUpperCase()}`;
+    }
+
     function refreshQr() {
       const img = document.getElementById('qr-code-img');
-      if (img) img.src = '/api/qr?format=image&t=' + Date.now();
+      const eng = window.selectedPairEngine || (document.getElementById('pair-target-engine') ? document.getElementById('pair-target-engine').value : activeEngine);
+      if (img) img.src = `/api/qr?engine=${eng}&format=image&t=` + Date.now();
     }
 
     let dashCountdownTimer = null;
@@ -2186,6 +2477,7 @@
       const codeBox = document.getElementById('dash-code-box');
       const codeVal = document.getElementById('dash-code-val');
       const feedback = document.getElementById('dash-code-feedback');
+      const targetEng = window.selectedPairEngine || (document.getElementById('pair-target-engine') ? document.getElementById('pair-target-engine').value : activeEngine);
 
       if (!phone) {
         alert("Please enter a mobile phone number.");
@@ -2193,9 +2485,9 @@
       }
 
       btn.disabled = true;
-      btn.textContent = `⏳ Requesting code from ${activeEngine.toUpperCase()}...`;
+      btn.textContent = `⏳ Requesting code from ${targetEng.toUpperCase()}...`;
       feedback.style.color = '#38bdf8';
-      feedback.textContent = 'Generating pairing code from WhatsApp...';
+      feedback.textContent = `Generating pairing code from WhatsApp via ${targetEng.toUpperCase()}...`;
 
       try {
         const res = await fetch('/api/auth/request-code', {
@@ -2204,7 +2496,7 @@
           body: JSON.stringify({
             phoneNumber: phone,
             countryCode: country,
-            engine: activeEngine
+            engine: targetEng
           })
         });
 
@@ -2250,12 +2542,37 @@
     }
 
     function copyDashCode() {
-      const codeText = document.getElementById('dash-code-val').textContent.replace(/\s+/g, '');
-      navigator.clipboard.writeText(codeText).then(() => {
-        const btn = document.querySelector('#dash-code-box button');
-        btn.textContent = '✅ Copied!';
-        setTimeout(() => { btn.textContent = '📋 Copy Code'; }, 2000);
-      });
+      const codeValEl = document.getElementById('dash-code-val');
+      const codeText = codeValEl ? codeValEl.textContent.replace(/\s+/g, '') : '';
+      if (!codeText || codeText === '--------') return;
+      
+      const btn = document.querySelector('#dash-code-box button');
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(codeText).then(() => {
+          if (btn) btn.textContent = '✅ Copied!';
+          setTimeout(() => { if (btn) btn.textContent = '📋 Copy Code'; }, 2000);
+        }).catch(() => fallbackCopy(codeText, btn));
+      } else {
+        fallbackCopy(codeText, btn);
+      }
+    }
+
+    function fallbackCopy(text, btn) {
+      const tempInput = document.createElement('input');
+      tempInput.style.position = 'fixed';
+      tempInput.style.left = '-9999px';
+      tempInput.value = text;
+      document.body.appendChild(tempInput);
+      tempInput.focus();
+      tempInput.select();
+      try {
+        document.execCommand('copy');
+        if (btn) btn.textContent = '✅ Copied!';
+        setTimeout(() => { if (btn) btn.textContent = '📋 Copy Code'; }, 2000);
+      } catch (e) {
+        console.warn('Copy failed:', e);
+      }
+      document.body.removeChild(tempInput);
     }
 
     // === USER-FRIENDLY MESSAGE SCHEDULES (config/user_schedules.json) ===
