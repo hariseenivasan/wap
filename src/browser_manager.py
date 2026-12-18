@@ -2,10 +2,24 @@ import os
 import sys
 import time
 import asyncio
+import logging
 import re
 import subprocess
 from typing import Dict, List, Optional, Any
 from playwright.async_api import async_playwright, BrowserContext, Page, Locator
+
+logger = logging.getLogger("wap.browser")
+
+TRANSIENT_NAV_ERRORS = (
+    "ERR_NETWORK_CHANGED",
+    "ERR_INTERNET_DISCONNECTED",
+    "ERR_NAME_NOT_RESOLVED",
+    "ERR_CONNECTION_RESET",
+    "ERR_CONNECTION_REFUSED",
+    "ERR_CONNECTION_ABORTED",
+    "ERR_TIMED_OUT",
+    "Timeout",
+)
 
 class BrowserManager:
     """
@@ -21,10 +35,78 @@ class BrowserManager:
         self.lock = asyncio.Lock()
         self.status = "STARTING"
         self.start_time = time.time()
+        self._needs_navigation = False
+        self._last_nav_retry = 0.0
+        self._intentional_shutdown = False
         self.user_agent = (
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
             "(KHTML, like Gecko) Chrome/145.0.7632.6 Safari/537.36"
         )
+
+    def _needs_page_recovery(self) -> bool:
+        """Returns True when the active page is blank, in an error state, or flagged for navigation."""
+        if self._needs_navigation:
+            return True
+        if not self.page or self.page.is_closed():
+            return False
+        url = getattr(self.page, "url", None)
+        if not isinstance(url, str):
+            return False
+        return url == "" or url == "about:blank" or url.startswith("chrome-error://")
+
+    async def _navigate_whatsapp_web_locked(self, max_attempts: int = 3, base_delay: float = 2.0) -> bool:
+        """Navigates to WhatsApp Web with retries on transient startup network errors. Expects self.lock."""
+        if not self.page or self.page.is_closed():
+            self._needs_navigation = True
+            return False
+
+        for attempt in range(max_attempts):
+            try:
+                await self.page.goto("https://web.whatsapp.com/", wait_until="domcontentloaded", timeout=60000)
+                self._needs_navigation = False
+                return True
+            except Exception as e:
+                err_str = str(e)
+                is_transient = any(tok in err_str for tok in TRANSIENT_NAV_ERRORS)
+                self._needs_navigation = True
+                if attempt < max_attempts - 1 and is_transient:
+                    delay = base_delay * (2 ** attempt)
+                    print(
+                        f"[WAP Browser] Transient navigation error (attempt {attempt + 1}/{max_attempts}): "
+                        f"{err_str}. Retrying in {delay:.1f}s...",
+                        flush=True,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
+                print(
+                    f"[WAP Browser] Navigation to WhatsApp Web deferred after {attempt + 1} attempt(s): {err_str}",
+                    flush=True,
+                )
+                return False
+        return False
+
+    async def recover_if_needed(self, min_interval: float = 15.0, base_delay: float = 2.0) -> str:
+        """Thread-safely initializes or re-navigates WhatsApp Web if startup hit a transient network failure."""
+        if self._intentional_shutdown:
+            return self.status
+
+        async with self.lock:
+            if self._intentional_shutdown:
+                return self.status
+
+            now = time.time()
+            if self.page is None or self.page.is_closed():
+                if now - self._last_nav_retry >= min_interval:
+                    self._last_nav_retry = now
+                    await self._init_browser_internal()
+            elif self._needs_page_recovery():
+                if now - self._last_nav_retry >= min_interval:
+                    self._last_nav_retry = now
+                    print("[WAP Auto-Heal] Recovering unloaded/error WhatsApp Web page...", flush=True)
+                    loaded = await self._navigate_whatsapp_web_locked(max_attempts=2, base_delay=base_delay)
+                    if loaded:
+                        return await self.update_status_check()
+            return await self.update_status_check()
 
     async def initialize(self):
         """Launches the persistent browser context and opens WhatsApp Web."""
@@ -32,12 +114,19 @@ class BrowserManager:
             await self._init_browser_internal()
 
     async def _ensure_initialized_locked(self):
-        """Initializes browser if not already active. Expects self.lock to be held."""
+        """Initializes browser or recovers failed initial navigation. Expects self.lock to be held."""
         if self.page is None or self.page.is_closed():
             await self._init_browser_internal()
+        elif self._needs_page_recovery():
+            await self._navigate_whatsapp_web_locked(max_attempts=2, base_delay=1.0)
+            await self.update_status_check()
 
     async def _init_browser_internal(self):
+        self._intentional_shutdown = False
         if self.page is not None and not self.page.is_closed():
+            if self._needs_page_recovery():
+                if await self._navigate_whatsapp_web_locked():
+                    await self.update_status_check()
             return
 
         os.makedirs(self.user_data_dir, exist_ok=True)
@@ -91,8 +180,9 @@ class BrowserManager:
         self.page = self.context.pages[0] if self.context.pages else await self.context.new_page()
 
         self.status = "STARTING"
-        await self.page.goto("https://web.whatsapp.com/", wait_until="domcontentloaded", timeout=60000)
-        await self.update_status_check()
+        loaded = await self._navigate_whatsapp_web_locked(max_attempts=3, base_delay=2.0)
+        if loaded:
+            await self.update_status_check()
 
     async def update_status_check(self) -> str:
         """Evaluates whether the session is authenticated, at the QR screen, or starting."""
@@ -923,6 +1013,7 @@ class BrowserManager:
     async def shutdown(self):
         """Cleanly closes browser context and releases LevelDB lock."""
         async with self.lock:
+            self._intentional_shutdown = True
             if self.context:
                 await self.context.close()
             if self.playwright:

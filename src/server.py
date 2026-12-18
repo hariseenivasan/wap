@@ -133,10 +133,17 @@ def save_wabot_config(data: dict) -> bool:
         return False
 
 async def waha_watchdog():
-    """Background watchdog ensuring WAHA session doesn't remain in FAILED or STOPPED state."""
+    """Background watchdog ensuring WAHA session and WAP startup navigation auto-recover."""
     while True:
         try:
             await asyncio.sleep(25)
+            # Recover WAP browser if initial navigation hit transient ERR_NETWORK_CHANGED at boot
+            if (browser.page is None or browser.page.is_closed() or browser._needs_page_recovery()) and not browser.lock.locked():
+                try:
+                    await browser.recover_if_needed()
+                except Exception as wap_err:
+                    print(f"[WAP Watchdog] Recovery notice: {wap_err}", flush=True)
+
             waha_url = get_waha_url()
             loop = asyncio.get_running_loop()
             r = await loop.run_in_executor(None, lambda: requests.get(f"{waha_url}/api/sessions/default", timeout=3))
@@ -802,7 +809,10 @@ async def get_status(engine: Optional[str] = Query(None, pattern="^(wap|waha)$")
                 "uptimeSeconds": 0
             }
 
-    status = await browser.update_status_check()
+    if (browser.page is None or browser.page.is_closed() or browser._needs_page_recovery()) and not browser.lock.locked():
+        status = await browser.recover_if_needed()
+    else:
+        status = await browser.update_status_check()
     return {
         "status": status,
         "engine": "playwright",
@@ -822,7 +832,10 @@ async def get_unified_status():
     waha_url = get_waha_url(cfg)
 
     # 1. WAP Status
-    wap_status = await browser.update_status_check()
+    if (browser.page is None or browser.page.is_closed() or browser._needs_page_recovery()) and not browser.lock.locked():
+        wap_status = await browser.recover_if_needed()
+    else:
+        wap_status = await browser.update_status_check()
     wap_auth = (wap_status == "WORKING")
 
     # 2. WAHA Status
